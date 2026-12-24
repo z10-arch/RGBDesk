@@ -1,0 +1,9 @@
+.git
+dist
+native/dist
+**/.key
+**/*.key
+**/server.txt
+**/*.exe
+**/*.zip
+**/*.log

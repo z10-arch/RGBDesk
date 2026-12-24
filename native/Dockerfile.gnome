@@ -1,0 +1,5 @@
+FROM rgbdesk:server
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends gnome-control-center nautilus gnome-terminal gnome-settings-daemon gnome-themes-extra adwaita-icon-theme fonts-noto-core && rm -rf /var/lib/apt/lists/*
+COPY gnome-entrypoint.sh /usr/local/bin/gnome-entrypoint
+ENTRYPOINT ["/bin/bash","/usr/local/bin/gnome-entrypoint"]

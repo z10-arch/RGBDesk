@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Firefox Web Browser
+Exec=/usr/local/bin/firefox %u
+Icon=firefox
+Categories=Network;WebBrowser;
+Terminal=false

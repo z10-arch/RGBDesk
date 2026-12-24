@@ -1,0 +1,8 @@
+FROM rgbdesk:color
+USER root
+WORKDIR /opt/source
+RUN sed -i "s/WL_POINTER_AXIS_SOURCE_CONTINUOUS/WL_POINTER_AXIS_SOURCE_WHEEL/g" linux/src/tr_input_wayland.c
+RUN sed -i 's/"0.0.0.0"/getenv("TR_VPN_IP")/g' linux/src/host/tr_host_http.c && cmake --build build --target tailremote -j4 && cp build/tailremote /usr/bin/tailremote
+COPY vpn-entrypoint.sh /usr/local/bin/entrypoint.sh
+WORKDIR /home/tester
+USER tester

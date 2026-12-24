@@ -1,0 +1,9 @@
+.key
+*.key
+.env
+server.txt
+dist/
+*.exe
+*.zip
+*.log
+__pycache__/

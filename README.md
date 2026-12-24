@@ -1,0 +1,88 @@
+# RGBDesk
+
+Experimental native remote desktop for Windows clients and Linux Wayland hosts, designed to approach NICE DCV's desktop clarity and playback responsiveness. It grew out of a TailRemote Docker evaluation and now has a distinct native wire protocol and viewer. This is an independent project, unaffiliated with Amazon DCV or TailRemote.
+
+The current milestone includes lossless RGB desktop updates, GPU video decode and presentation, adaptive streaming, and a GNOME desktop that follows the Windows client viewport. It has been tested in Docker, with the Windows executable under Wine, and interactively by the project owner on Windows. It remains an experimental remote desktop, and full production readiness has not been established.
+
+## Quick start
+
+Requirements:
+
+- Linux x86-64 host with Docker, OpenSSL and Python 3.
+- A private routed VPN connection between the host and Windows PC (Tailscale was used in development).
+- Windows x64 with Direct3D 11 and Media Foundation for the native viewer. HEVC requires a compatible installed decoder.
+- The Docker images contain their own Wayland desktop, apps, PipeWire and media dependencies. The host does not need to install a desktop.
+
+On the Linux server, from the repository root:
+
+```sh
+sh build-all.sh
+sh launch.sh both
+```
+
+If your server VPN is not Tailscale, supply its IPv4 address explicitly:
+
+```sh
+TR_VPN_IP=100.64.0.1 sh launch.sh both
+```
+
+Replace the example address. The launcher creates a random 128-bit access key and writes local client configuration into `dist/`. It creates persistent named desktop home volumes. Existing named containers are started with their saved configuration. To change server address or key, recreate the corresponding container using its volume.
+
+Copy `dist/RGBDesk.exe`, `dist/RGBDesk-GNOME.exe`, `dist/access.key` and `dist/server.txt` to the same private folder on your Windows PC. Alternatively, use the binaries from the repository's release and create the two local configuration files from `dist/`. The binaries and public build artifacts carry no connection credentials.
+
+- **RGBDesk.exe** connects to the adaptive Sway session on TCP 7451.
+- **RGBDesk-GNOME.exe** connects to GNOME on TCP 7452. Its virtual monitor tracks the actual drawable client viewport at login and resizes during a session.
+- Run `sh launch.sh sway` or `sh launch.sh gnome` to start only one desktop.
+- `docker stop rgbdesk-sway rgbdesk-gnome` stops both desktops. Restart with the launcher. The home volumes retain desktop files.
+- The legacy browser prototype may be built separately from the included Dockerfiles. See [development notes](docs/DEVELOPMENT.md).
+
+The protocol relies on the VPN for transport confidentiality. Bind the service to the private VPN IP and distribute the access key privately. This version intentionally has one authenticated viewer per desktop. No public Internet listener, updater or managed multi-user security model is provided.
+
+## Viewer controls
+
+| Shortcut | Function |
+|---|---|
+| F6 | Slow, normal or fast scrolling |
+| F7 | Auto, Extreme, Balanced or Efficient streaming |
+| F8 | Toggle HEVC if a decoder is available |
+| F9 | Toggle desktop quality behavior |
+| F10 | Toggle pixel scaling |
+| F11 | Fullscreen |
+| Alt+F4 | Close the client |
+
+The title-bar system menu exposes streaming and scroll settings. The title shows the current profile, resolution, decoded video FPS, received Mbps and GPU decoder/color-conversion state. For native text clarity, use GNOME viewport matching. Stationary desktop regions are transmitted losslessly.
+
+| Profile | Target FPS | Bitrate ceiling |
+|---|---:|---:|
+| Extreme | 60 | 24 Mbps |
+| Balanced | 45 | 12 Mbps |
+| Efficient | 30 | 5 Mbps |
+| Auto | Motion-aware | Adaptive |
+
+Caps and rates are targets. Actual frame rates and network throughput depend on capture, software encoding, network conditions and Windows decoding. Auto idles in Efficient, uses Balanced for interaction, and requests Extreme during sustained motion.
+
+## Development status
+
+| Area | Status and evidence |
+|---|---|
+| Native Windows C++ viewer and Linux C server | Built, connected, and exercised on the owner's PC and under Wine |
+| Direct3D 11 / Direct2D hardware rendering | Implemented, CPU fallback |
+| H.264 | Software Linux x264 encoder, Windows Media Foundation decoder. Owner confirmed GPU decoding |
+| HEVC | Linux x265 stream decoded in FFmpeg tests; hardware HEVC path on Windows needs verification |
+| GPU color conversion | D3D11 video processor and shared-device DXGI presentation; Windows hardware verification still needed |
+| Network adaptation | Throttled ~2 Mbps test reduced target from 8 Mbps to 1.5 Mbps and pacing to ~30 FPS |
+| Lossless desktop | PNG and RGB runs with region-based changes, full desktop restore after video |
+| Native pixel mapping | Controlled 1280×1024 fullscreen Wine comparison matched all 1,259,520 pixels below top 40 rows |
+| GNOME | Native Mutter ScreenCast and RemoteDesktop, virtual monitor sized via PipeWire, headless launch and terminal input verified |
+| Viewport changes | Tested 1920×992, 1920×1080 and 1600×900 in one session, with a complete frame for every size |
+| Sway | Headless adaptive resolution at login, mouse, keyboard and wheel input |
+| Smooth scroll | Controlled three-detent Firefox test moved about 108 px on Sway and 107 px on GNOME |
+| Profiles | Manual profile negotiation and automatic Efficient → Balanced → Extreme tested |
+| Reconnection | Viewer reconnected after terminating its connection worker under Wine |
+| Audio | 48 kHz stereo PCM, server timestamps and short playout buffer; measured lip sync and sustained audio performance pending |
+
+The roadmap, exact limitations, build history and protocol are documented in [ROADMAP.md](ROADMAP.md), [development notes](docs/DEVELOPMENT.md), and [protocol](docs/PROTOCOL.md). The linked GitHub Project tracks prioritized work and verification.
+
+## Source and licensing
+
+The Linux implementation is derived from **TailRemote v2.4.0**, [LewisOrton/tailremote](https://github.com/LewisOrton/tailremote/tree/v2.4.0), distributed under the GNU Affero General Public License v3. The exact upstream source archive, checksum, upstream third-party notices, and local build-time patches are included, along with the native client and server source. See [LICENSE](LICENSE) and [vendor notices](vendor/TAILREMOTE-THIRD-PARTY-LICENSES.md). No DCV software or proprietary implementation is included.

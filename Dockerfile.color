@@ -1,0 +1,13 @@
+FROM rgbdesk:desktop
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends grim cmake ninja-build build-essential pkg-config libssl-dev libwayland-dev wayland-protocols libpipewire-0.3-dev libsystemd-dev libei-dev libxkbcommon-dev && rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/source
+COPY vendor/tailremote-v2.4.0.tar.gz /tmp/tailremote-source.tar.gz
+RUN echo "cb18e41458ad84ba39604c1ddb3c3c9b2c5162d65881bff6dd85a6d45dd10f4e  /tmp/tailremote-source.tar.gz" | sha256sum -c - && tar xzf /tmp/tailremote-source.tar.gz --strip-components=1 && rm /tmp/tailremote-source.tar.gz
+RUN cmake -S linux -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTAILREMOTE_VERSION=2.4.0 && cmake --build build -j4
+COPY still.inc /tmp/still.inc
+RUN sed -i '/\/\* API Routes \*\//r /tmp/still.inc' linux/src/host/tr_host_http.c && cmake --build build --target tailremote -j4
+COPY still.js web/still.js
+RUN sed -i '/src="\/app.js"/a\    <script type="module" src="/still.js"></script>' web/index.html && cp build/tailremote /usr/bin/tailremote && sed -i 's|tailremote up |tailremote up --web-dir /opt/source/web |' /usr/local/bin/entrypoint.sh
+WORKDIR /home/tester
+USER tester
