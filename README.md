@@ -4,6 +4,8 @@ Experimental native remote desktop for Windows clients and Linux Wayland hosts, 
 
 The current milestone includes lossless RGB desktop updates, GPU video decode and presentation, adaptive streaming, and a GNOME desktop that follows the Windows client viewport. It has been tested in Docker, with the Windows executable under Wine, and interactively by the project owner on Windows. It remains an experimental remote desktop, and full production readiness has not been established.
 
+[Windows release (v0.1.0)](https://github.com/z10-arch/RGBDesk/releases/tag/v0.1.0) · [GitHub Project roadmap](https://github.com/users/z10-arch/projects/2) · [Issues](https://github.com/z10-arch/RGBDesk/issues)
+
 ## Quick start
 
 Requirements:

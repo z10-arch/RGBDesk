@@ -2,6 +2,8 @@
 
 The goal is a responsive native remote desktop with 1:1 desktop text rendering and smooth video, comparable in user experience to the owner's NICE DCV setup. The current implementation is a proof of concept. GitHub issues and the linked project are the source of truth for task state.
 
+[Open the live GitHub Project](https://github.com/users/z10-arch/projects/2) to see individual work items, priorities, and completion status.
+
 ## Completed implementation milestones
 
 - [x] Native Windows client, Linux server, private VPN access, authentication and session input
