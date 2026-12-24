@@ -68,3 +68,9 @@ Do not publish `access.key`, `.key`, `server.txt`, environment secrets or bundle
 ## Automated smoke check
 
 Run `python3 tests/smoke.py --host YOUR_VPN_IP --port 7452 --resize` against a dedicated GNOME test container after creating the key. It rejects a bad token, verifies lossless coverage at the initial and resized dimensions, validates RGB run lengths, and checks profile negotiation. The test temporarily occupies the only viewer slot; use a separate test instance and alternate `RGB_PORT` when the desktop is in use. It does not establish Windows GPU behavior or end-to-end latency.
+
+## Repository publication checkpoint
+
+The standalone Docker build completed from the checked-in source and vendored archive. The isolated GNOME smoke test rejected incorrect credentials, received complete 1920×992 and 1600×900 frames during live resizing, returned to 1920×992, and confirmed the Efficient profile. The packaged Windows executable was also launched under Wine with a temporary independently generated key and configurable server.txt; it authenticated, connected to GNOME and rendered a nonblank desktop. No deployed credentials or server IP are included in Git or the prerelease.
+
+The project starts with 10 closed implementation milestones and 21 open roadmap tasks, each assigned a P0–P3 priority. Start at the live GitHub Project and the P0 physical Windows image quality, video and reliability checks.
