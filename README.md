@@ -40,6 +40,8 @@ sh launch.sh both
 
 Home volumes keep desktop files across recreation. On 2027-01-01 the GNOME desktop clock was UTC while the host was `Asia/Kolkata`, and YouTube in Firefox stopped with “Something went wrong. Refresh or try again later.” After the containers were recreated on the host timezone, the tested video played past one minute.
 
+GNOME mouse-wheel scrolling is fixed in the server binary. Rebuild `rgbdesk:server` and `rgbdesk:gnome` after this change. `docker restart` keeps the previous binary unless the new `/usr/local/bin/rgbdesk` is installed in the existing container. Recreating the container picks up the rebuilt image and drops packages installed only inside the old container.
+
 Copy `dist/RGBDesk.exe`, `dist/RGBDesk-GNOME.exe`, `dist/access.key` and `dist/server.txt` to the same private folder on your Windows PC. Alternatively, download `RGBDesk-GNOME.exe`, `RGBDesk.exe`, or `RGBDesk-windows-x64.zip` from the [latest GitHub release](https://github.com/z10-arch/RGBDesk/releases/latest). GitHub Actions builds those files on each `v*` tag. Put your own `access.key` and `server.txt` beside the downloaded executable. The binaries and public build artifacts carry no connection credentials.
 
 - **RGBDesk.exe** connects to the adaptive Sway session on TCP 7451.
@@ -88,7 +90,7 @@ Caps and rates are targets. Actual frame rates and network throughput depend on 
 | GNOME | Native Mutter ScreenCast and RemoteDesktop, virtual monitor sized via PipeWire, headless launch and terminal input verified |
 | Viewport changes | Tested 1920×992, 1920×1080 and 1600×900 in one session, with a complete frame for every size |
 | Sway | Headless adaptive resolution at login, mouse, keyboard and wheel input |
-| Smooth scroll | Controlled three-detent Firefox test moved about 108 px on Sway and 107 px on GNOME |
+| Smooth scroll | Sway keeps the earlier three-detent Firefox result of about 108 px. On 2027-01-01 the GNOME server sent Mutter wheel clicks and bound pointer focus before the first wheel. A live Firefox row page moved from row 1 to row 23 on wheel-down and back to row 1 on wheel-up |
 | Profiles | Manual profile negotiation and automatic Efficient → Balanced → Extreme tested |
 | Reconnection | Viewer reconnected after terminating its connection worker under Wine |
 | Audio | 48 kHz stereo PCM with a capture queue and a 480 ms client playout buffer; measured lip sync remains pending |

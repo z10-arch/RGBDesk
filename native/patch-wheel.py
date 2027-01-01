@@ -17,7 +17,6 @@ for delta,axis in [('dy','VERTICAL'),('dx','HORIZONTAL')]:
 smooth=s[start:end].replace('tr_input_mouse_wheel(', 'tr_input_mouse_smooth_scroll(').replace('WL_POINTER_AXIS_SOURCE_WHEEL','WL_POINTER_AXIS_SOURCE_FINGER')
 for delta in ['dx','dy']:
     smooth=smooth.replace(f'wl_fixed_from_double({delta})',f'wl_fixed_from_double({delta} / 4.0)')
-smooth=smooth.replace("tr_input_portal_mouse_wheel(&in->portal, dx, dy);","tr_input_portal_mouse_wheel(&in->portal, dx / 4.0, dy / 4.0);")
 finish = """
 void tr_input_mouse_smooth_scroll_end(tr_input_t *in, unsigned axes) {
     if (!in || !axes) return;
@@ -30,6 +29,8 @@ void tr_input_mouse_smooth_scroll_end(tr_input_t *in, unsigned axes) {
         if (axes & 2) zwlr_virtual_pointer_v1_axis_stop(in->vptr, ts, WL_POINTER_AXIS_VERTICAL_SCROLL);
         zwlr_virtual_pointer_v1_frame(in->vptr);
         wl_display_flush(in->display);
+    } else if (tr_input_portal_is_active(&in->portal)) {
+        tr_input_portal_mouse_wheel_end(&in->portal);
     }
     pthread_mutex_unlock(&in->lock);
 }

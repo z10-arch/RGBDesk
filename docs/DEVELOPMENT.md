@@ -8,7 +8,7 @@
 - `native/client.cpp` implements the Windows native client, reconnect, viewer controls, scroll smoothing, viewport negotiation, WIC decoding and audio.
 - `native/avc-client.h` implements Media Foundation DXVA decoding and CPU fallback.
 - `native/gpu-render.h` implements shared D3D11 decoding/processing, Direct2D and DXGI presentation with partial texture updates.
-- `native/patch-wheel.py`, `native/patch-gnome.py` and `native/mutter-session.h` integrate the Wayland input and Mutter backend into the pinned TailRemote source at build time.
+- `native/patch-wheel.py`, `native/patch-gnome.py` and `native/mutter-session.h` integrate the Wayland input and Mutter backend into the pinned TailRemote source at build time. The GNOME patch sends discrete Mutter wheel steps and binds pointer focus before the first wheel of a session.
 - `native/gnome-entrypoint.sh` applies `TZ` to `/etc/localtime` when that zone exists, then starts container-local D-Bus/logind and GNOME Shell with no fixed monitor. Mutter creates the virtual monitor when the client connects.
 - `vendor/` holds the complete upstream v2.4.0 source archive and notices. SHA-256 of the archive: `cb18e41458ad84ba39604c1ddb3c3c9b2c5162d65881bff6dd85a6d45dd10f4e`.
 - Build outputs and local configuration live under `dist/` and are ignored by Git.
@@ -96,3 +96,11 @@ The GNOME entrypoint runs as root. When `TZ` names a zone under `/usr/share/zone
 Rebuild the GNOME image after an entrypoint change, then remove and relaunch the containers. `launch.sh` starts an existing named container with its saved environment, so a container created before this change keeps its earlier timezone until it is recreated. Home volumes are kept.
 
 On 2027-01-01 the GNOME container clock was UTC while the host was Asia/Kolkata. Firefox on that desktop showed YouTube's player message “Something went wrong. Refresh or try again later.” After both containers were recreated with `TZ=Asia/Kolkata`, the container clock and Firefox environment reported that zone, and video `Dwm88556Goo` played past one minute with continuous monitor audio. The container still has no `/dev/dri`, so software rendering remains a separate cost during motion.
+
+## GNOME mouse wheel (Jan 1, 2027)
+
+The Windows viewer sends smooth wheel deltas as packet type 12 and ends the gesture with type 13. The GNOME server passes those deltas to Mutter RemoteDesktop. The earlier path called `NotifyPointerAxis` with flags `0`, which Mutter treats as touchpad scroll, and it never finished the gesture. Wheel-source axis events still did not move Firefox on this headless session.
+
+`native/patch-wheel.py` now leaves GNOME portal deltas unscaled and finishes the portal gesture when smooth scrolling ends. Sway still divides smooth deltas by 4. `native/patch-gnome.py` sends Mutter `NotifyPointerAxisDiscrete` steps, one step per 10 pixels, with vertical axis `0`. Positive steps scroll down. It also records the last absolute pointer position. Headless Mutter drops a wheel event until pointer focus is bound, and one absolute warp does not bind that focus. Before the first wheel of a session, the server moves 80 pixels toward the upper left, waits 60 ms, returns to the saved point, and waits 60 ms again.
+
+The live check used `file:///home/tester/rgb-scroll-test.html` on the GNOME desktop at 2560×1440. After the updated server was installed and the container was restarted, the first wheel-down of a new viewer connection moved the page from row 1 to row 23. Wheel-up returned it to row 1. The same-connection frame and a fresh connection both showed the new rows. This was a host-side protocol check, not a physical Windows acceptance test. Rebuild `rgbdesk:server` and `rgbdesk:gnome` to ship the binary. Restarting an old container does not replace `/usr/local/bin/rgbdesk` by itself.
