@@ -9,7 +9,10 @@
 #include <vector>
 #include <atomic>
 #include <cmath>
+#include <commctrl.h>
 #include "wire.h"
+#include "connect-ui.h"
+static ConnectSettings session;
 constexpr int MAX_W=3840,MAX_H=2160;
 static void emit(int type,int a,int b,const char *key);
 std::atomic<int> W{1920},H{1080};
@@ -130,37 +133,23 @@ DWORD WINAPI network(void*){
  if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&wic))))return 1;
  WAVEFORMATEX format={WAVE_FORMAT_PCM,2,48000,192000,4,16,0};
  waveOutOpen(&audio,WAVE_MAPPER,&format,0,0,CALLBACK_NULL);
- char path[MAX_PATH],key[33]={};
- GetModuleFileNameA(nullptr,path,sizeof path);
- char *base=strrchr(path,'\\');
- if(!base || base-path>MAX_PATH-15)return 1;
- bool useGnome=strstr(base+1,"GNOME")!=nullptr || strstr(GetCommandLineA(),"--gnome")!=nullptr;
- strcpy(base+1,"access.key");
- FILE *f=fopen(path,"rb");
- if(!f){PostMessage(win,WM_APP,1,0);return 1;}
- size_t keyLength=fread(key,1,32,f);
- fclose(f);
- if(keyLength!=32){PostMessage(win,WM_APP,1,0);return 1;}
- char server[64]={};
- strcpy(base+1,"server.txt");
- FILE *addressFile=fopen(path,"rb");
- if(addressFile){
-  if(fgets(server,sizeof server,addressFile))server[strcspn(server,"\r\n")]=0;
-  fclose(addressFile);
- }
+ char key[33]={};
+ memcpy(key,session.key,32);
  in_addr serverAddress{};
- if(inet_pton(AF_INET,server,&serverAddress)!=1){PostMessage(win,WM_APP,2,0);return 1;}
+ if(!resolveHost(session.host,&serverAddress)){PostMessage(win,WM_APP,2,0);return 1;}
  bool mfAvailable=SUCCEEDED(MFStartup(MF_VERSION,MFSTARTUP_FULL));
  if(mfAvailable){Obj<IMFTransform> probe;hevcAvailable=createHevc(&probe.p);}
+ bool first=true;
  while(!quitting){
-  PostMessage(win,WM_APP+2,0,0);
+  if(!first)PostMessage(win,WM_APP+2,0,0);
   clockOffset=INT64_MAX;lastVideoStamp=0;profileAvailable=false;viewportAvailable=false;
-  int port=useGnome?7452:7451;
-  const char *portOption=strstr(GetCommandLineA(),"--port=");
-  if(portOption){int value=atoi(portOption+7);if(value>=1024&&value<=65535)port=value;}
-  sockaddr_in addr={};addr.sin_family=AF_INET;addr.sin_port=htons(port);
+  int port=session.port;
+  sockaddr_in addr={};addr.sin_family=AF_INET;addr.sin_port=htons(u_short(port));
  addr.sin_addr=serverAddress;
- sock=socket(AF_INET,SOCK_STREAM,0);
+ bool handedOff=first&&session.socket!=INVALID_SOCKET;
+ if(handedOff){sock=session.socket;session.socket=INVALID_SOCKET;}
+ else sock=socket(AF_INET,SOCK_STREAM,0);
+ first=false;
  if(sock==INVALID_SOCKET){Sleep(1200);continue;}
  DWORD receiveTimeout=10000,sendTimeout=2000;
  setsockopt(sock,SOL_SOCKET,SO_RCVTIMEO,(char*)&receiveTimeout,sizeof receiveTimeout);
@@ -170,7 +159,7 @@ DWORD WINAPI network(void*){
  setsockopt(sock,IPPROTO_TCP,TCP_NODELAY,(char*)&one,sizeof one);
  int receiveBuffer=1024*1024;
  setsockopt(sock,SOL_SOCKET,SO_RCVBUF,(char*)&receiveBuffer,sizeof receiveBuffer);
- if(connect(sock,(sockaddr*)&addr,sizeof addr)==0 && send(sock,key,32,0)==32){
+ if(handedOff||(connect(sock,(sockaddr*)&addr,sizeof addr)==0 && send(sock,key,32,0)==32)){
   MONITORINFO mi={sizeof mi};
   GetMonitorInfo(MonitorFromWindow(win,MONITOR_DEFAULTTONEAREST),&mi);
   RECT viewport;GetClientRect(win,&viewport);
@@ -243,6 +232,7 @@ DWORD WINAPI network(void*){
    if(!ready.exchange(true)){
     PostMessage(win,WM_APP+1,0,0);
     if(preferHevc&&hevcAvailable)emit(9,1,0,"");
+    if(!exactMode)emit(6,0,0,"");
     emit(11,selectedProfile,0,"");
    }
   }
@@ -358,7 +348,7 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  static RECT saved;static bool full=false,paintTimerPending=false;
  switch(m){
  case WM_APP:
-  MessageBoxA(h,w==2?"Set server.txt beside the executable to the server VPN IPv4 address.":w==1?"Keep the 32-character access.key beside RGBDesk.exe.":"Connection ended. Check the VPN connection.","RGBDesk",MB_OK);
+  MessageBoxA(h,w==2?"The computer name could not be resolved. Check the address and connect again.":"Connection ended. Check the VPN connection.","RGBDesk",MB_OK);
   DestroyWindow(h);return 0;
  case WM_APP+2:SetWindowTextA(h,"RGBDesk | Reconnecting...");return 0;
  case WM_APP+3:{
@@ -469,9 +459,15 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
  if(!setDpi || !setDpi((HANDLE)-4))SetProcessDPIAware();
  WSADATA ws;
  if(WSAStartup(MAKEWORD(2,2),&ws)||FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,&factory)))return 1;
+ session.port=7451;session.actualPixels=true;session.lossless=true;session.socket=INVALID_SOCKET;
+ if(!showConnectDialog(instance,&session))return 0;
+ actualPixels=session.actualPixels;exactMode=session.lossless;preferHevc=session.hevc;
+ selectedProfile=session.profile;wheelSpeed=session.wheel;
  WNDCLASS wc={};wc.lpfnWndProc=proc;wc.hInstance=instance;wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.lpszClassName="RGBDesk";
  RegisterClass(&wc);
- win=CreateWindow(wc.lpszClassName,"RGBDesk | Connecting",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,760,nullptr,nullptr,instance,nullptr);
+ char title[320];
+ snprintf(title,sizeof title,"RGBDesk | %s:%d | Connecting",session.host,session.port);
+ win=CreateWindow(wc.lpszClassName,title,WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,760,nullptr,nullptr,instance,nullptr);
  HMENU system=GetSystemMenu(win,FALSE);
  AppendMenuA(system,MF_SEPARATOR,0,nullptr);
  profileMenu=CreatePopupMenu();wheelMenu=CreatePopupMenu();
@@ -482,6 +478,7 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
  updateSettingsMenu(win);
  if(!initializeGpu()){releaseGpu(backBuffer);releaseGpu(swapChain);releaseGpu(drawing);releaseGpu(renderContext);releaseGpu(renderDevice);}
  ShowWindow(win,SW_SHOWMAXIMIZED);
+ if(session.fullscreen)SendMessage(win,WM_KEYDOWN,VK_F11,0);
  CreateThread(nullptr,0,network,nullptr,0,nullptr);
  MSG msg;while(GetMessage(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessage(&msg);}
  return 0;

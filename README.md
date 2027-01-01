@@ -42,10 +42,13 @@ Home volumes keep desktop files across recreation. On 2027-01-01 the GNOME deskt
 
 GNOME mouse-wheel scrolling is fixed in the server binary. Rebuild `rgbdesk:server` and `rgbdesk:gnome` after this change. `docker restart` keeps the previous binary unless the new `/usr/local/bin/rgbdesk` is installed in the existing container. Recreating the container picks up the rebuilt image and drops packages installed only inside the old container.
 
-Copy `dist/RGBDesk.exe`, `dist/RGBDesk-GNOME.exe`, `dist/access.key` and `dist/server.txt` to the same private folder on your Windows PC. Alternatively, download `RGBDesk-GNOME.exe`, `RGBDesk.exe`, or `RGBDesk-windows-x64.zip` from the [latest GitHub release](https://github.com/z10-arch/RGBDesk/releases/latest). GitHub Actions builds those files on each `v*` tag. Put your own `access.key` and `server.txt` beside the downloaded executable. The binaries and public build artifacts carry no connection credentials.
+Download the current Windows clients from the repository [`binary`](binary/) folder: [RGBDesk-GNOME.exe](https://github.com/z10-arch/RGBDesk/raw/main/binary/RGBDesk-GNOME.exe) and [RGBDesk.exe](https://github.com/z10-arch/RGBDesk/raw/main/binary/RGBDesk.exe). You can also copy `dist/RGBDesk.exe` and `dist/RGBDesk-GNOME.exe` after a local build, or use the [latest GitHub release](https://github.com/z10-arch/RGBDesk/releases/latest). Keep your own `access.key` private. The published binaries carry no connection credentials.
 
-- **RGBDesk.exe** connects to the adaptive Sway session on TCP 7451.
-- **RGBDesk-GNOME.exe** connects to GNOME on TCP 7452. Its virtual monitor tracks the actual drawable client viewport at login and resizes during a session.
+Start the client. The connection window asks for the instance IP address or host name, the same way a Windows Remote Desktop or NICE DCV client asks for the computer. Choose **Connect**, then enter the 32-character access key and choose **Login**. **Show Options** sets the port, GNOME or Sway desktop, fullscreen, pixel scaling, lossless RGB, streaming profile, scroll speed, and HEVC. A `server.txt` or `access.key` beside the executable fills those fields. The key is saved on the PC only when **Remember this access key** is checked.
+
+- **RGBDesk.exe** opens on the adaptive Sway session, TCP 7451.
+- **RGBDesk-GNOME.exe** opens on GNOME, TCP 7452. Its virtual monitor tracks the actual drawable client viewport at login and resizes during a session.
+- The computer field accepts an IP address, a host name, or `address:port`.
 - Run `sh launch.sh sway` or `sh launch.sh gnome` to start only one desktop.
 - `docker stop rgbdesk-sway rgbdesk-gnome` stops both desktops. Restart with the launcher. The home volumes retain desktop files.
 - The legacy browser prototype may be built separately from the included Dockerfiles. See [development notes](docs/DEVELOPMENT.md).

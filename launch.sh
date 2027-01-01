@@ -39,4 +39,4 @@ start_desktop() {
 }
 case "$mode" in sway|both) start_desktop rgbdesk-sway rgbdesk:server rgbdesk-sway-home;; esac
 case "$mode" in gnome|both) start_desktop rgbdesk-gnome rgbdesk:gnome rgbdesk-gnome-home;; esac
-printf 'Client configuration written to %s/dist. Copy server.txt and access.key beside the client executable on your PC.\n' "$PWD"
+printf 'Client configuration written to %s/dist. Copy access.key beside the client, start it, and enter the instance IP address.\n' "$PWD"

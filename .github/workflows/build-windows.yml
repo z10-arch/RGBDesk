@@ -34,15 +34,17 @@ jobs:
       - name: Install MinGW-w64 toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64 zip
+          sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64 binutils-mingw-w64-x86-64 zip
 
       - name: Build Windows x64 executables
         run: |
           mkdir -p dist
+          x86_64-w64-mingw32-windres native/client.rc -O coff -o dist/client-res.o
           x86_64-w64-mingw32-g++ -std=c++17 -O3 -static -s -mwindows \
-            native/client.cpp -o dist/RGBDesk.exe \
+            native/client.cpp dist/client-res.o -o dist/RGBDesk.exe \
             -ld2d1 -lwindowscodecs -lole32 -luuid -lws2_32 -lwinmm \
-            -lmfplat -lmfuuid -lmf -ld3d11 -ldxgi
+            -lmfplat -lmfuuid -lmf -ld3d11 -ldxgi -lcomctl32 -lgdi32
+          rm -f dist/client-res.o
           cp dist/RGBDesk.exe dist/RGBDesk-GNOME.exe
           file dist/RGBDesk.exe dist/RGBDesk-GNOME.exe
 

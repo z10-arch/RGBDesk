@@ -4,6 +4,7 @@
 server.txt
 dist/
 *.exe
+!binary/*.exe
 *.zip
 *.log
 __pycache__/

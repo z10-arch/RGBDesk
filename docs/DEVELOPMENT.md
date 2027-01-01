@@ -6,6 +6,7 @@
 - `native/server.c` implements authentication, input, frame comparison, lossless/JPEG updates, network adaptation, profiles, audio and session lifecycle.
 - `native/avc-server.h` implements FFmpeg/x264/x265 video encoding.
 - `native/client.cpp` implements the Windows native client, reconnect, viewer controls, scroll smoothing, viewport negotiation, WIC decoding and audio.
+- `native/connect-ui.h` shows the connection window before the viewer. The user enters the instance address, then the access key. `native/client.rc` and `native/client.manifest` enable the Windows visual styles for that window.
 - `native/avc-client.h` implements Media Foundation DXVA decoding and CPU fallback.
 - `native/gpu-render.h` implements shared D3D11 decoding/processing, Direct2D and DXGI presentation with partial texture updates.
 - `native/patch-wheel.py`, `native/patch-gnome.py` and `native/mutter-session.h` integrate the Wayland input and Mutter backend into the pinned TailRemote source at build time. The GNOME patch sends discrete Mutter wheel steps and binds pointer focus before the first wheel of a session.
@@ -39,7 +40,7 @@ Static content uses RGB run updates or PNG. Large moving areas switch to softwar
 
 `sh build-all.sh` builds the base desktop image, pinned upstream source + browser prototype, VPN base, native tools, native server, GNOME image and Windows binaries. The compiler is MinGW-w64 inside Docker. A clean build downloads Ubuntu packages and Firefox; package versions can vary with updates. Upstream TailRemote source is pinned and checksum verified. Source build and runtime stages currently contain build tools; reducing image size is future work.
 
-To rebuild just the Windows task after the tool image is available, run `sh native/build.sh`. It produces x64 PE executables in `dist`.
+To rebuild just the Windows task after the tool image is available, run `sh native/build.sh`. It compiles `native/client.rc` with windres, links the connection window, and produces x64 PE executables in `dist`.
 
 For server-only rebuilds, run `docker build -t rgbdesk:server native` and `docker build -f native/Dockerfile.gnome -t rgbdesk:gnome native`. Use a spare port for testing with `RGB_PORT` and `--port=NNNN` on the viewer. Use a separate desktop volume for destructive tests.
 
