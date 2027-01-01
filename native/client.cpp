@@ -17,6 +17,7 @@ constexpr int MAX_W=3840,MAX_H=2160;
 static void emit(int type,int a,int b,const char *key);
 std::atomic<int> W{1920},H{1080};
 HWND win;
+#include "session-bar.h"
 SOCKET sock=INVALID_SOCKET;
 SRWLOCK sendGuard=SRWLOCK_INIT;
 std::atomic<bool> quitting{false};
@@ -345,7 +346,7 @@ void keyevent(int k,bool down){
  if(*name)emit(4,down,(GetKeyState(VK_SHIFT)<0)+2*(GetKeyState(VK_CONTROL)<0)+4*(GetKeyState(VK_MENU)<0),name);
 }
 LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
- static RECT saved;static bool full=false,paintTimerPending=false;
+ static bool paintTimerPending=false;
  switch(m){
  case WM_APP:
   MessageBoxA(h,w==2?"The computer name could not be resolved. Check the address and connect again.":"Connection ended. Check the VPN connection.","RGBDesk",MB_OK);
@@ -372,6 +373,7 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
    if(viewportAvailable&&width>=800&&width<=MAX_W&&height>=600&&height<=MAX_H&&(width!=W||height!=H))
     emit(14,width,height,"");
   }
+  if(w==5){KillTimer(h,5);sessionBarTimer();}
   return 0;
  case WM_SYSCOMMAND:
   if(w>=menuProfile&&w<=menuProfile+3){selectProfile(h,int(w-menuProfile));return 0;}
@@ -385,14 +387,20 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
  }
  case WM_PAINT:if(win)paint();else ValidateRect(h,nullptr);return 0;
  case WM_SIZE:
-  if(w!=SIZE_MINIMIZED){
+  if(w==SIZE_MINIMIZED)showSessionBar(false);
+  else{
    resizeGpu(LOWORD(l),HIWORD(l));
    if(target)target->Resize(D2D1::SizeU(LOWORD(l),HIWORD(l)));
    if(viewportAvailable&&ready)SetTimer(h,4,300,nullptr);
+   if(viewerFull)syncSessionBar();
   }
   InvalidateRect(h,nullptr,FALSE);return 0;
+ case WM_MOVE:
+  if(viewerFull)placeSessionBar();
+  return 0;
  case WM_KILLFOCUS:KillTimer(h,2);KillTimer(h,3);wheelX=wheelY=0;emit(5);return 0;
  case WM_MOUSEMOVE:{
+  sessionBarMouse(h,short(HIWORD(l)));
   auto d=dest();if(d.right>d.left)emit(1,std::max(0,std::min(W-1,int((short(LOWORD(l))-d.left)*W/(d.right-d.left)))),std::max(0,std::min(H-1,int((short(HIWORD(l))-d.top)*H/(d.bottom-d.top)))));
   return 0;}
  case WM_LBUTTONDOWN:case WM_MBUTTONDOWN:case WM_RBUTTONDOWN:
@@ -437,19 +445,15 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
    return 0;
   }
   if(w==VK_F11){
-   if(m==WM_KEYDOWN&&!(l&(1<<30))){
-    if(!full)GetWindowRect(h,&saved);
-    full=!full;
-    MONITORINFO mi={sizeof mi};GetMonitorInfo(MonitorFromWindow(h,MONITOR_DEFAULTTONEAREST),&mi);
-    RECT r=full?mi.rcMonitor:saved;
-    SetWindowLong(h,GWL_STYLE,full?WS_POPUP|WS_VISIBLE:WS_OVERLAPPEDWINDOW|WS_VISIBLE);
-    SetWindowPos(h,HWND_TOP,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_FRAMECHANGED);
-   }
+   if(m==WM_KEYDOWN&&!(l&(1<<30)))setViewerFullscreen(h,!viewerFull);
    return 0;
   }
   if(w==VK_F4&&m==WM_SYSKEYDOWN){DestroyWindow(h);return 0;}
   keyevent(w,m==WM_KEYDOWN||m==WM_SYSKEYDOWN);return 0;
- case WM_DESTROY:quitting=true;ready=false;PostQuitMessage(0);return 0;
+ case WM_DESTROY:
+  if(sessionBar){DestroyWindow(sessionBar);sessionBar=nullptr;}
+  if(barFont){DeleteObject(barFont);barFont=nullptr;}
+  quitting=true;ready=false;PostQuitMessage(0);return 0;
  }
  return DefWindowProc(h,m,w,l);
 }
@@ -478,7 +482,9 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int){
  updateSettingsMenu(win);
  if(!initializeGpu()){releaseGpu(backBuffer);releaseGpu(swapChain);releaseGpu(drawing);releaseGpu(renderContext);releaseGpu(renderDevice);}
  ShowWindow(win,SW_SHOWMAXIMIZED);
- if(session.fullscreen)SendMessage(win,WM_KEYDOWN,VK_F11,0);
+ GetWindowRect(win,&viewerSaved);
+ createSessionBar(instance);
+ if(session.fullscreen)setViewerFullscreen(win,true);
  CreateThread(nullptr,0,network,nullptr,0,nullptr);
  MSG msg;while(GetMessage(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessage(&msg);}
  return 0;

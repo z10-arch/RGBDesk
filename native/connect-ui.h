@@ -149,7 +149,7 @@ static void loadSavedSettings(ConnectSettings *settings){
  settings->port=GetPrivateProfileIntA(desktopSection(settings->gnome),"port",settings->gnome?7452:7451,ini);
  if(settings->port<1||settings->port>65535)settings->port=settings->gnome?7452:7451;
  settings->remember=GetPrivateProfileIntA("connection","remember",0,ini)!=0;
- settings->fullscreen=GetPrivateProfileIntA("display","fullscreen",0,ini)!=0;
+ settings->fullscreen=GetPrivateProfileIntA("display","fullscreen",1,ini)!=0;
  settings->actualPixels=GetPrivateProfileIntA("display","actual",1,ini)!=0;
  settings->lossless=GetPrivateProfileIntA("display","lossless",1,ini)!=0;
  settings->profile=GetPrivateProfileIntA("experience","profile",0,ini);

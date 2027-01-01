@@ -67,6 +67,8 @@ The protocol relies on the VPN for transport confidentiality. Bind the service t
 | F11 | Fullscreen |
 | Alt+F4 | Close the client |
 
+After login the session opens fullscreen, like Windows Remote Desktop. A small connection bar at the top shows the computer name. **Pin** keeps that bar visible. **Release** hides it so the desktop uses the full screen. Move the pointer to the top edge to show the bar again. The bar can also minimize, restore the window, or close the session.
+
 The title-bar system menu exposes streaming and scroll settings. The title shows the current profile, resolution, decoded video FPS, received Mbps and GPU decoder/color-conversion state. For native text clarity, use GNOME viewport matching. Stationary desktop regions are transmitted losslessly.
 
 | Profile | Target FPS | Bitrate ceiling |

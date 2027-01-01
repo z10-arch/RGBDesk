@@ -7,6 +7,7 @@
 - `native/avc-server.h` implements FFmpeg/x264/x265 video encoding.
 - `native/client.cpp` implements the Windows native client, reconnect, viewer controls, scroll smoothing, viewport negotiation, WIC decoding and audio.
 - `native/connect-ui.h` shows the connection window before the viewer. The user enters the instance address, then the access key. `native/client.rc` and `native/client.manifest` enable the Windows visual styles for that window.
+- `native/session-bar.h` draws the fullscreen connection bar. A new session starts fullscreen with that bar pinned. Release hides the bar, and moving the pointer to the top edge shows it again. Pin keeps the bar visible. The bar can minimize, restore the window, or close the session.
 - `native/avc-client.h` implements Media Foundation DXVA decoding and CPU fallback.
 - `native/gpu-render.h` implements shared D3D11 decoding/processing, Direct2D and DXGI presentation with partial texture updates.
 - `native/patch-wheel.py`, `native/patch-gnome.py` and `native/mutter-session.h` integrate the Wayland input and Mutter backend into the pinned TailRemote source at build time. The GNOME patch sends discrete Mutter wheel steps and binds pointer focus before the first wheel of a session.
