@@ -9,7 +9,7 @@
 - `native/avc-client.h` implements Media Foundation DXVA decoding and CPU fallback.
 - `native/gpu-render.h` implements shared D3D11 decoding/processing, Direct2D and DXGI presentation with partial texture updates.
 - `native/patch-wheel.py`, `native/patch-gnome.py` and `native/mutter-session.h` integrate the Wayland input and Mutter backend into the pinned TailRemote source at build time.
-- `native/gnome-entrypoint.sh` starts container-local D-Bus/logind and GNOME Shell with no fixed monitor. Mutter creates the virtual monitor when the client connects.
+- `native/gnome-entrypoint.sh` applies `TZ` to `/etc/localtime` when that zone exists, then starts container-local D-Bus/logind and GNOME Shell with no fixed monitor. Mutter creates the virtual monitor when the client connects.
 - `vendor/` holds the complete upstream v2.4.0 source archive and notices. SHA-256 of the archive: `cb18e41458ad84ba39604c1ddb3c3c9b2c5162d65881bff6dd85a6d45dd10f4e`.
 - Build outputs and local configuration live under `dist/` and are ignored by Git.
 
@@ -86,3 +86,13 @@ The server backs off after sustained send-queue or RTT pressure, or repeated ret
 Inspired by NICE DCV behavior (not proprietary code): `encoder-tuner.h` keeps H.264 under motion longer (hysteresis), `tile-diff.h` speeds region compares, H.264 runs on a worker thread, and each encoded frame is followed by its own present marker so the Windows viewer paints it. Capture signals a condition variable instead of a fixed 3 ms poll. Dmabuf stays off unless `RGB_DMABUF` is set. Live video uses the x264 `ultrafast` preset, and the TCP send buffer is 512 KiB. Rebuild `rgbdesk:server` / `rgbdesk:gnome` and recreate containers. Windows-vs-DCV playback is still the acceptance test.
 
 Audio capture no longer writes the socket directly. The capture thread queues up to 32 PCM packets of 20 ms each, and a sender thread transmits them, so a blocked video send cannot stall the PulseAudio read. The Windows client plays through 24 waveOut buffers, about 480 ms, and drops a chunk only when every buffer is still queued. The old 120 ms lateness check and 100 ms video-ahead check are removed because clock drift made them discard sustained playback after about a minute.
+
+## Desktop timezone (Jan 1, 2027)
+
+`launch.sh` reads the host timezone from `timedatectl`, then `/etc/timezone`, and uses `Asia/Kolkata` when neither is available. It passes that value as `TZ` when it creates `rgbdesk-sway` and `rgbdesk-gnome`. `DESKTOP_TZ` selects a different zone.
+
+The GNOME entrypoint runs as root. When `TZ` names a zone under `/usr/share/zoneinfo`, it points `/etc/localtime` at that zone and writes `/etc/timezone`. Sway receives the same `TZ` environment variable from the launcher.
+
+Rebuild the GNOME image after an entrypoint change, then remove and relaunch the containers. `launch.sh` starts an existing named container with its saved environment, so a container created before this change keeps its earlier timezone until it is recreated. Home volumes are kept.
+
+On 2027-01-01 the GNOME container clock was UTC while the host was Asia/Kolkata. Firefox on that desktop showed YouTube's player message “Something went wrong. Refresh or try again later.” After both containers were recreated with `TZ=Asia/Kolkata`, the container clock and Firefox environment reported that zone, and video `Dwm88556Goo` played past one minute with continuous monitor audio. The container still has no `/dev/dri`, so software rendering remains a separate cost during motion.

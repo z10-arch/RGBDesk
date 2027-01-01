@@ -28,7 +28,17 @@ If your server VPN is not Tailscale, supply its IPv4 address explicitly:
 TR_VPN_IP=100.64.0.1 sh launch.sh both
 ```
 
-Replace the example address. The launcher creates a random 128-bit access key and writes local client configuration into `dist/`. It creates persistent named desktop home volumes. Existing named containers are started with their saved configuration. To change server address or key, recreate the corresponding container using its volume.
+Replace the example address. The launcher creates a random 128-bit access key and writes local client configuration into `dist/`. It creates persistent named desktop home volumes. Existing named containers are started with their saved configuration. To change server address, key, or timezone, recreate the corresponding container using its volume.
+
+`launch.sh` sets `TZ` on each new container from the host timezone. `DESKTOP_TZ` overrides that choice. When the host zone cannot be read, the launcher uses `Asia/Kolkata`. The GNOME entrypoint also points `/etc/localtime` at that zone. Rebuild `rgbdesk:gnome` after an entrypoint change, then recreate the containers:
+
+```sh
+docker build -f native/Dockerfile.gnome -t rgbdesk:gnome native
+docker rm -f rgbdesk-gnome rgbdesk-sway
+sh launch.sh both
+```
+
+Home volumes keep desktop files across recreation. On 2027-01-01 the GNOME desktop clock was UTC while the host was `Asia/Kolkata`, and YouTube in Firefox stopped with “Something went wrong. Refresh or try again later.” After the containers were recreated on the host timezone, the tested video played past one minute.
 
 Copy `dist/RGBDesk.exe`, `dist/RGBDesk-GNOME.exe`, `dist/access.key` and `dist/server.txt` to the same private folder on your Windows PC. Alternatively, download `RGBDesk-GNOME.exe`, `RGBDesk.exe`, or `RGBDesk-windows-x64.zip` from the [latest GitHub release](https://github.com/z10-arch/RGBDesk/releases/latest). GitHub Actions builds those files on each `v*` tag. Put your own `access.key` and `server.txt` beside the downloaded executable. The binaries and public build artifacts carry no connection credentials.
 
@@ -82,6 +92,7 @@ Caps and rates are targets. Actual frame rates and network throughput depend on 
 | Profiles | Manual profile negotiation and automatic Efficient → Balanced → Extreme tested |
 | Reconnection | Viewer reconnected after terminating its connection worker under Wine |
 | Audio | 48 kHz stereo PCM with a capture queue and a 480 ms client playout buffer; measured lip sync remains pending |
+| Desktop timezone | New containers use the host timezone. One GNOME Firefox YouTube video played past one minute after recreation on `Asia/Kolkata` |
 
 The roadmap, exact limitations, build history and protocol are documented in [ROADMAP.md](ROADMAP.md), [development notes](docs/DEVELOPMENT.md), and [protocol](docs/PROTOCOL.md). The linked GitHub Project tracks prioritized work and verification.
 

@@ -6,6 +6,13 @@ case "$mode" in sway|gnome|both) ;; *) echo "Usage: $0 [sway|gnome|both]" >&2; e
 umask 077
 TR_VPN_IP=${TR_VPN_IP:-$(tailscale ip -4)}
 export TR_VPN_IP
+# Keep the desktop clock on the host zone. A UTC GNOME clock coincided with YouTube stopping playback.
+DESKTOP_TZ=${DESKTOP_TZ:-$(timedatectl show -p Timezone --value 2>/dev/null || true)}
+if [ -z "$DESKTOP_TZ" ] && [ -f /etc/timezone ]; then
+  DESKTOP_TZ=$(cat /etc/timezone)
+fi
+DESKTOP_TZ=${DESKTOP_TZ:-Asia/Kolkata}
+export DESKTOP_TZ
 if ! printf '%s\n' "$TR_VPN_IP" | python3 -c 'import ipaddress,sys; ipaddress.IPv4Address(sys.stdin.read().strip())'; then
   echo "Set TR_VPN_IP to the server VPN IPv4 address." >&2
   exit 1
@@ -26,7 +33,7 @@ start_desktop() {
     docker start "$name"
   else
     docker run -d --name "$name" --init --network host --shm-size=2g \
-      --restart on-failure:3 -e RGB_KEY -e TR_VPN_IP \
+      --restart on-failure:3 -e RGB_KEY -e TR_VPN_IP -e TZ="$DESKTOP_TZ" \
       -v "$volume:/home/tester" "$image"
   fi
 }

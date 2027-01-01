@@ -1,5 +1,9 @@
 #!/bin/bash
 set -eu
+if [ -n "${TZ:-}" ] && [ -f "/usr/share/zoneinfo/$TZ" ]; then
+  ln -sfn "/usr/share/zoneinfo/$TZ" /etc/localtime
+  printf '%s\n' "$TZ" > /etc/timezone
+fi
 mkdir -p /run/dbus /tmp/.X11-unix /run/systemd/seats /run/systemd/sessions /run/systemd/users
 chmod 1777 /tmp/.X11-unix
 # The container has stopped before this entrypoint runs again.
