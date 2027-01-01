@@ -60,3 +60,5 @@ Each implementation issue should define its user-visible behavior and a repeatab
 ## Experimental Rust viewer
 
 - [ ] Windows Rust viewer: protocol serialization, packet bounds checks, profile mapping, RGB RLE decoding, and key mapping have Linux unit tests in `native-rs/`. This is a protocol library only; networking, the Windows UI, media decoding, rendering, audio, and an executable are not yet implemented. No Windows build or physical hardware verification has been performed.
+
+The Jan 2027 network controller and encoder adjustment has controller regression coverage and a dedicated GNOME resize smoke test; physical Windows playback and controlled congestion/recovery measurement remain open.

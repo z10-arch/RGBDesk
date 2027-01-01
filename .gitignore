@@ -8,3 +8,5 @@ dist/
 *.log
 __pycache__/
 native-rs/target/
+.compaction/
+graphify-out/

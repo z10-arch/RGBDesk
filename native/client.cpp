@@ -42,22 +42,23 @@ ID2D1HwndRenderTarget *target;
 ID2D1Bitmap *bitmap;
 IWICImagingFactory *wic;
 HWAVEOUT audio;
-struct Chunk{WAVEHDR header; char pcm[3840];} chunks[6];
+struct Chunk{WAVEHDR header; char pcm[3840];} chunks[24];
 static int64_t clockOffset=INT64_MAX;
 static uint64_t lastVideoStamp;
 static void observeTimestamp(uint64_t stamp){
  if(!stamp)return;
  int64_t offset=(int64_t)GetTickCount64()-(int64_t)stamp;
- if(offset<clockOffset)clockOffset=offset;
+ if(clockOffset==INT64_MAX||offset<clockOffset){clockOffset=offset;return;}
+ // Follow slow clock drift so video timing stays aligned without discarding audio.
+ if(offset>clockOffset+30)clockOffset+=(offset-clockOffset+7)/8;
 }
 void play(char *data,uint64_t stamp){
  if(!audio)return;
  observeTimestamp(stamp);
  int queued=0;
  for(auto &c:chunks)if(c.header.dwFlags&WHDR_INQUEUE)queued++;
- if(queued>=3)return;
- if(stamp&&clockOffset!=INT64_MAX&&(int64_t)GetTickCount64()-(int64_t)stamp-clockOffset>120)return;
- if(stamp&&lastVideoStamp>stamp+100)return;
+ // 24 x 20 ms buffers. Drop a chunk only when every buffer is still playing.
+ if(queued>=(int)(sizeof chunks/sizeof chunks[0]))return;
  for(auto &c:chunks){
   auto &h=c.header;
   if(h.dwFlags&WHDR_INQUEUE)continue;
@@ -167,6 +168,8 @@ DWORD WINAPI network(void*){
  int one=1;
  setsockopt(sock,SOL_SOCKET,SO_KEEPALIVE,(char*)&one,sizeof one);
  setsockopt(sock,IPPROTO_TCP,TCP_NODELAY,(char*)&one,sizeof one);
+ int receiveBuffer=1024*1024;
+ setsockopt(sock,SOL_SOCKET,SO_RCVBUF,(char*)&receiveBuffer,sizeof receiveBuffer);
  if(connect(sock,(sockaddr*)&addr,sizeof addr)==0 && send(sock,key,32,0)==32){
   MONITORINFO mi={sizeof mi};
   GetMonitorInfo(MonitorFromWindow(win,MONITOR_DEFAULTTONEAREST),&mi);

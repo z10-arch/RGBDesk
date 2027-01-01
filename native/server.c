@@ -1,4 +1,7 @@
 #include "wire.h"
+#include "network-control.h"
+#include "encoder-tuner.h"
+#include "tile-diff.h"
 #include "tr_capture.h"
 #include "tr_input.h"
 #include <arpa/inet.h>
@@ -23,6 +26,13 @@ static int viewport_supported;
 bool rgb_capture_resize(tr_capture_t *cap,uint32_t w,uint32_t h,int fps);
 static unsigned char latest[MAX_H][MAX_W*4], pixels[MAX_H][MAX_W*4], old[MAX_H][MAX_W*4];
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER,tx=PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t wait_mtx=PTHREAD_MUTEX_INITIALIZER,enc_mtx=PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t wait_cond=PTHREAD_COND_INITIALIZER,enc_cond=PTHREAD_COND_INITIALIZER;
+static volatile int enc_pending,enc_stop,enc_busy;
+static unsigned char enc_buf[MAX_H][MAX_W*4];
+static uint64_t enc_stamp;
+static int enc_marker;
+static EncoderTuner encoder_tuner;
 static int fd,dirty;
 static long captured_at;
 void tr_input_mouse_smooth_scroll(tr_input_t *in,double dx,double dy);
@@ -39,6 +49,7 @@ static int force_keyframe;
 static int bitrate=8000000;
 static int frame_interval=16;
 enum {PROFILE_AUTO,PROFILE_EXTREME,PROFILE_BALANCED,PROFILE_EFFICIENT};
+int avc_profile_effective=PROFILE_BALANCED;
 static int profile_requested=PROFILE_AUTO,profile_effective=PROFILE_BALANCED;
 static int profile_supported;
 static long interaction_at,motion_at;
@@ -51,10 +62,9 @@ static int last_report_bitrate;
 static unsigned rtt_floor;
 static unsigned network_rtt;
 static unsigned previous_retrans;
-static unsigned long long previous_acked;
 static long network_sample_at;
 static int network_queue;
-static long last_congestion;
+static NetworkControl network_control;
 static long last_network_log;
 static long millis(void);
 
@@ -66,26 +76,11 @@ static void adapt_network(long now){
  ioctl(fd,SIOCOUTQNSD,&network_queue);
  if(info.tcpi_rtt && (!rtt_floor||info.tcpi_rtt<rtt_floor))rtt_floor=info.tcpi_rtt;
  network_rtt=info.tcpi_rtt;
- unsigned long long acked=info.tcpi_bytes_acked;
- unsigned long long delivery=network_sample_at&&acked>=previous_acked?
-    (acked-previous_acked)*8000/(now-network_sample_at):0;
- int pressure=network_queue>65536 ||
-    (rtt_floor && info.tcpi_rtt>rtt_floor+30000) ||
-    info.tcpi_total_retrans>previous_retrans;
- if(pressure){
-  bitrate=bitrate*80/100;
-  if(delivery>1000000 && delivery*8/10<(unsigned)bitrate)bitrate=(int)(delivery*8/10);
-  last_congestion=now;
- }else if(now-last_congestion>2000 && delivery>(unsigned)bitrate*7/10){
-  bitrate+=300000;
- }
- if(bitrate<1500000)bitrate=1500000;
- if(bitrate>profile_cap)bitrate=profile_cap;
- int network_interval=bitrate<2500000?33:bitrate<4000000?22:16;
- int profile_interval=1000/profile_fps;
- frame_interval=network_interval>profile_interval?network_interval:profile_interval;
- previous_retrans=info.tcpi_total_retrans;
- previous_acked=acked;network_sample_at=now;
+ int retrans=network_sample_at && info.tcpi_total_retrans>previous_retrans;
+ bitrate=network_target(&network_control,bitrate,profile_cap,now,network_queue,
+                        info.tcpi_rtt,rtt_floor,retrans);
+ frame_interval=network_interval(bitrate,profile_fps,now,network_control.last_congestion);
+ previous_retrans=info.tcpi_total_retrans;network_sample_at=now;
  if(now-last_network_log>=2000){
   fprintf(stderr,"NET target=%d kbps interval=%d ms rtt=%u us queued=%d\n",bitrate/1000,frame_interval,network_rtt,network_queue);
   last_network_log=now;
@@ -99,6 +94,9 @@ static void capture(const tr_frame_t *f,void *unused){
  for(int y=0;y<H;y++) memcpy(latest[y],f->shm_data+(f->y_invert?H-1-y:y)*f->stride,W*4);
  captured_at=millis();dirty=1;
  pthread_mutex_unlock(&lock);
+ pthread_mutex_lock(&wait_mtx);
+ pthread_cond_signal(&wait_cond);
+ pthread_mutex_unlock(&wait_mtx);
 }
 static void push(const void *ptr,size_t n){
  const char *p=ptr;
@@ -109,17 +107,96 @@ static void packet(Packet p,void *data){
  if(p.type==1||p.type==2||p.type==6||p.type==9||p.type==10)packets_sent++;
 }
 #include "avc-server.h"
+static void *avc_worker(void *unused){
+ (void)unused;
+ for(;;){
+  pthread_mutex_lock(&enc_mtx);
+  while(!enc_pending&&!enc_stop)pthread_cond_wait(&enc_cond,&enc_mtx);
+  if(enc_stop){pthread_mutex_unlock(&enc_mtx);return NULL;}
+  enc_pending=0;
+  enc_busy=1;
+  uint64_t stamp=enc_stamp;
+  int marker=enc_marker;
+  pthread_mutex_unlock(&enc_mtx);
+  pthread_mutex_lock(&lock);
+  int h=H;
+  memcpy(enc_buf,latest,(size_t)h*MAX_W*4);
+  pthread_mutex_unlock(&lock);
+  avc_src_base=enc_buf[0];
+  if(!encode_avc()){
+   stop_avc();
+   __atomic_store_n(&allow_avc,0,__ATOMIC_RELAXED);
+  }else if(marker){
+   unsigned char end=1;
+   if(!stamp)stamp=millis();
+   packet((Packet){5,1,(uint32_t)stamp,(uint32_t)(stamp>>32),0,0},&end);
+  }
+  avc_src_base=NULL;
+  pthread_mutex_lock(&enc_mtx);
+  enc_busy=0;
+  pthread_mutex_unlock(&enc_mtx);
+ }
+}
+static void wake_encode(uint64_t stamp,int marker){
+ pthread_mutex_lock(&enc_mtx);
+ enc_stamp=stamp;
+ enc_marker=marker;
+ enc_pending=1;
+ pthread_cond_signal(&enc_cond);
+ pthread_mutex_unlock(&enc_mtx);
+}
+static int encoder_busy(void){
+ pthread_mutex_lock(&enc_mtx);
+ int busy=enc_pending||enc_busy;
+ pthread_mutex_unlock(&enc_mtx);
+ return busy;
+}
+enum {AUDIO_Q=32};
+static unsigned char audio_pcm[AUDIO_Q][3840];
+static uint64_t audio_when[AUDIO_Q];
+static int audio_head,audio_count;
+static pthread_mutex_t audio_mtx=PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t audio_ready=PTHREAD_COND_INITIALIZER;
+static void queue_audio(const void *pcm,uint64_t stamp){
+ pthread_mutex_lock(&audio_mtx);
+ if(audio_count==AUDIO_Q){
+  audio_head=(audio_head+1)%AUDIO_Q;
+  audio_count--;
+ }
+ int slot=(audio_head+audio_count)%AUDIO_Q;
+ memcpy(audio_pcm[slot],pcm,3840);
+ audio_when[slot]=stamp;
+ audio_count++;
+ pthread_cond_signal(&audio_ready);
+ pthread_mutex_unlock(&audio_mtx);
+}
+static void *audio_sender(void *unused){
+ (void)unused;
+ for(;;){
+  unsigned char pcm[3840];
+  uint64_t stamp;
+  pthread_mutex_lock(&audio_mtx);
+  while(!audio_count)pthread_cond_wait(&audio_ready,&audio_mtx);
+  memcpy(pcm,audio_pcm[audio_head],sizeof pcm);
+  stamp=audio_when[audio_head];
+  audio_head=(audio_head+1)%AUDIO_Q;
+  audio_count--;
+  pthread_mutex_unlock(&audio_mtx);
+  packet((Packet){3,sizeof pcm,(uint32_t)stamp,(uint32_t)(stamp>>32),0,0},pcm);
+ }
+ return NULL;
+}
 static void *sound(void *arg){
  (void)arg;
  pa_sample_spec spec={PA_SAMPLE_S16LE,48000,2};
- pa_buffer_attr attr={.maxlength=(uint32_t)-1,.fragsize=3840};
+ pa_buffer_attr attr={.maxlength=3840*16,.tlength=(uint32_t)-1,.prebuf=(uint32_t)-1,.minreq=(uint32_t)-1,.fragsize=3840};
  pa_simple *s=pa_simple_new(NULL,"RGBDesk",PA_STREAM_RECORD,"@DEFAULT_MONITOR@","desktop",&spec,NULL,&attr,NULL);
  short buf[1920];
  if(s)while(!pa_simple_read(s,buf,sizeof buf,NULL)){
   uint64_t stamp=millis();
   pa_usec_t delay=pa_simple_get_latency(s,NULL);
   if(delay!=(pa_usec_t)-1&&delay/1000<stamp)stamp-=delay/1000;
-  packet((Packet){3,sizeof buf,(uint32_t)stamp,(uint32_t)(stamp>>32),0,0},buf);
+  queue_audio(buf,stamp);
  }
  return NULL;
 }
@@ -214,17 +291,16 @@ static void update_profile(tr_capture_t *cap,long now){
  }
  if(effective!=previous_profile){
   profile_effective=effective;
+  avc_profile_effective=effective;
   switch(effective){
    case PROFILE_EXTREME:profile_cap=24000000;profile_fps=60;profile_start=12000000;break;
    case PROFILE_EFFICIENT:profile_cap=5000000;profile_fps=30;profile_start=3000000;break;
    default:profile_cap=12000000;profile_fps=45;profile_start=6000000;break;
   }
-  if(now-last_congestion>2500 && bitrate<profile_start)bitrate=profile_start;
+  if((!network_control.last_congestion || now-network_control.last_congestion>2500) && bitrate<profile_start)bitrate=profile_start;
   if(bitrate>profile_cap)bitrate=profile_cap;
   tr_capture_set_fps(cap,profile_fps);
-  int network_interval=bitrate<2500000?33:bitrate<4000000?22:16;
-  int profile_interval=1000/profile_fps;
-  frame_interval=network_interval>profile_interval?network_interval:profile_interval;
+  frame_interval=network_interval(bitrate,profile_fps,now,network_control.last_congestion);
   fprintf(stderr,"PROFILE selected=%d effective=%d cap=%d fps=%d\n",requested,effective,profile_cap,profile_fps);
  }
  if(profile_supported&&(effective!=previous_profile||requested!=previous_requested||
@@ -264,19 +340,39 @@ static void stream(void){
  tr_input_t *in=tr_input_create();
  tr_capture_t *cap=tr_capture_create(NULL,60,capture,NULL);
  if(!cap||!in)_exit(1);
- tr_capture_disable_dmabuf(cap);tr_capture_set_show_cursor(cap,false);
+ if(!getenv("RGB_DMABUF"))tr_capture_disable_dmabuf(cap);
+ tr_capture_set_show_cursor(cap,false);
  if(tr_capture_start(cap))_exit(2);
  if(tr_capture_get_portal_session(cap))tr_input_set_portal_session(in,tr_capture_get_portal_session(cap));
- pthread_t t;pthread_create(&t,NULL,input,in);pthread_create(&t,NULL,sound,NULL);
+ pthread_t t;pthread_create(&t,NULL,input,in);pthread_create(&t,NULL,sound,NULL);pthread_create(&t,NULL,audio_sender,NULL);
+ pthread_condattr_t wait_attr;
+ pthread_condattr_init(&wait_attr);
+ pthread_condattr_setclock(&wait_attr,CLOCK_MONOTONIC);
+ pthread_cond_init(&wait_cond,&wait_attr);
+ pthread_condattr_destroy(&wait_attr);
  jpeg=tjInitCompress();
+ tuner_init(&encoder_tuner,video_quality);
+ enc_stop=0;
+ pthread_t enc_thread;
+ pthread_create(&enc_thread,NULL,avc_worker,NULL);
  long due[(MAX_H+B-1)/B][(MAX_W+B-1)/B]={0};
  long changed[(MAX_H+B-1)/B][(MAX_W+B-1)/B]={0};
  long rate_start=millis(),last_frame=0,frame_stamp=0;
  int first=1, previous_mode=-1;
- long video_until=0;
  for(;;){
-  usleep(3000);
   long tick=millis();
+  if(tick-last_frame<frame_interval){
+   struct timespec ts;
+   clock_gettime(CLOCK_MONOTONIC,&ts);
+   long rem=frame_interval-(tick-last_frame);
+   ts.tv_nsec+=(long long)rem*1000000L;
+   while(ts.tv_nsec>=1000000000L){ts.tv_sec++;ts.tv_nsec-=1000000000L;}
+   pthread_mutex_lock(&wait_mtx);
+   pthread_cond_timedwait(&wait_cond,&wait_mtx,&ts);
+   pthread_mutex_unlock(&wait_mtx);
+   continue;
+  }
+  tick=millis();
   update_profile(cap,tick);
   adapt_network(tick);
   uint64_t resize=__atomic_exchange_n(&requested_viewport,0,__ATOMIC_RELAXED);
@@ -288,7 +384,7 @@ static void stream(void){
      pthread_mutex_lock(&lock);
      W=new_w;H=new_h;dirty=0;
      pthread_mutex_unlock(&lock);
-     stop_avc();was_avc=0;first=1;video_until=0;motion_at=0;
+     stop_avc();was_avc=0;first=1;encoder_tuner.video_until=0;motion_at=0;
      memset(due,0,sizeof due);memset(changed,0,sizeof changed);
      unsigned char accepted=2;
      packet((Packet){4,1,0,0,W,H},&accepted);
@@ -302,7 +398,7 @@ static void stream(void){
    }
   }
   if(tick-last_frame<frame_interval)continue;
-  if(avc && ioctl(fd,SIOCOUTQNSD,&network_queue)==0 && network_queue>65536)continue;
+  if(avc && ioctl(fd,SIOCOUTQNSD,&network_queue)==0 && network_queue>786432)continue;
   last_frame=millis();
   pthread_mutex_lock(&lock);int fresh=dirty;dirty=0;
   if(fresh){memcpy(pixels,latest,(size_t)H*MAX_W*4);frame_stamp=captured_at;}
@@ -324,24 +420,26 @@ static void stream(void){
   int changed_tiles=0, total_tiles=((W+B-1)/B)*((H+B-1)/B);
   if(fresh&&!first)for(int y=0;y<H;y+=B)for(int x=0;x<W;x+=B){
    int h=y+B>H?H-y:B,w=W-x<B?W-x:B;
-   for(int j=0;j<h;j++)if(memcmp(pixels[y+j]+4*x,old[y+j]+4*x,w*4)){
-    changed_tiles++;break;
-   }
+   if(tile_rows_differ(pixels[y]+4*x,old[y]+4*x,MAX_W*4,w,h))changed_tiles++;
   }
-  // Hysteresis avoids switching codecs when a few video tiles stop changing.
+  tuner_mark_motion(&encoder_tuner,now,changed_tiles,total_tiles,was_avc);
   if(changed_tiles*3>=total_tiles){
-   video_until=now+500;
    motion_at=now;
    update_profile(cap,now);
   }
-  if(!fresh && avc && now<video_until)continue;
-  if(fresh&&!first && now<video_until && __atomic_load_n(&allow_avc,__ATOMIC_RELAXED)){
-   if(encode_avc())was_avc=1;
-   else {stop_avc();__atomic_store_n(&allow_avc,0,__ATOMIC_RELAXED);encode(0,0,W,H,0);}
+  int video_mode=tuner_use_video(&encoder_tuner,now,changed_tiles,total_tiles);
+  if(video_mode){motion_at=now;update_profile(cap,now);}
+  if(!fresh && was_avc && video_mode)continue;
+  if(fresh&&!first && video_mode && __atomic_load_n(&allow_avc,__ATOMIC_RELAXED)){
+   if(!was_avc)__atomic_store_n(&force_keyframe,1,__ATOMIC_RELAXED);
+   wake_encode(frame_stamp?frame_stamp:now,frame_markers);
+   was_avc=1;
    for(int y=0;y<H;y+=B)for(int x=0;x<W;x+=B){
-    changed[y/B][x/B]=now;due[y/B][x/B]=now+500;
+    changed[y/B][x/B]=now;due[y/B][x/B]=now+800;
    }
-  } else if(was_avc && (!avc || now>=video_until || !__atomic_load_n(&allow_avc,__ATOMIC_RELAXED))){
+  } else if(was_avc && encoder_busy()){
+   /* Keep the last presented frame until the encoder finishes this one. */
+  } else if(was_avc && (!video_mode || !__atomic_load_n(&allow_avc,__ATOMIC_RELAXED))){
    // A GPU-only client has no CPU copy of the last AVC frame. Restore every pixel.
    stop_avc();was_avc=0;
    for(int y=0;y<H;y+=B)encode(0,y,W,H-y<B?H-y:B,1);
@@ -357,13 +455,17 @@ static void stream(void){
     int next=0;
     if(x<W){
      long *d=&due[y/B][x/B];
-     if(fresh)for(int j=y;j<y+h;j++)if(first||memcmp(pixels[j]+4*x,old[j]+4*x,(size_t)(W-x<B?W-x:B)*4)){
-      long *last=&changed[y/B][x/B];
-      int moving=*last && now-*last<250;
-      *last=now;
-      if(!first && (moving || !current_mode)){next=1;*d=now+250;}
-      else {next=2;*d=0;}
-      break;
+     if(fresh){
+      int tw=W-x<B?W-x:B;
+      if(first||tile_rows_differ(pixels[y]+4*x,old[y]+4*x,MAX_W*4,tw,h)){
+       long *last=&changed[y/B][x/B];
+       int moving=*last && now-*last<280;
+       long prev=*last;
+       *last=now;
+       if(!first && (moving || !current_mode)){next=1;*d=now+280;}
+       else if(tuner_tile_lossless(now,prev,moving,current_mode)){next=2;*d=0;}
+       else {next=1;*d=now+280;}
+      }
      }
      if(!next && *d && now>=*d){next=2;*d=0;}
     }
@@ -374,7 +476,7 @@ static void stream(void){
    }
   }
   }
-  if(frame_markers&&packets_sent!=before){
+  if(frame_markers&&packets_sent!=before&&!was_avc){
    unsigned char end=1;
    uint64_t stamp=frame_stamp?frame_stamp:now;
    packet((Packet){5,1,(uint32_t)stamp,(uint32_t)(stamp>>32),0,0},&end);
@@ -391,20 +493,27 @@ int main(void){
  if(!token||strlen(token)!=32||inet_pton(AF_INET,getenv("TR_VPN_IP"),&addr.sin_addr)!=1)return 1;
  int listener=socket(AF_INET,SOCK_STREAM,0),yes=1;
  setsockopt(listener,SOL_SOCKET,SO_REUSEADDR,&yes,sizeof yes);
- if(bind(listener,(void*)&addr,sizeof addr)||listen(listener,4)){perror("listen");return 1;}
+ if(bind(listener,(void*)&addr,sizeof addr)||listen(listener,16)){perror("listen");return 1;}
+ pid_t viewer=0;
  for(;;){
+  if(viewer>0&&waitpid(viewer,NULL,WNOHANG)==viewer)viewer=0;
   fd=accept(listener,NULL,NULL);if(fd<0)continue;
   struct timeval timeout={5,0};
   setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof timeout);
   setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof timeout);
   setsockopt(fd,IPPROTO_TCP,TCP_NODELAY,&yes,sizeof yes);
-  int queue=131072;setsockopt(fd,SOL_SOCKET,SO_SNDBUF,&queue,sizeof queue);
+  int queue=524288;setsockopt(fd,SOL_SOCKET,SO_SNDBUF,&queue,sizeof queue);
   char key[32];
-  if(recv(fd,key,32,MSG_WAITALL)==32&&!memcmp(key,token,32)){
+  ssize_t got=recv(fd,key,32,MSG_WAITALL);
+  if(got==32&&!memcmp(key,token,32)){
    timeout.tv_sec=0;setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof timeout);
-   pid_t child=fork();
-   if(child==0){close(listener);stream();_exit(0);}
-   if(child>0)waitpid(child,NULL,0);
+   timeout.tv_sec=5;setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof timeout);
+   if(viewer>0){kill(viewer,SIGTERM);waitpid(viewer,NULL,0);viewer=0;}
+   viewer=fork();
+   if(viewer==0){close(listener);stream();_exit(0);}
+   if(viewer<0)viewer=0;
+  }else{
+   shutdown(fd,SHUT_RDWR);
   }
   close(fd);
  }

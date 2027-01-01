@@ -4,7 +4,7 @@ Experimental native remote desktop for Windows clients and Linux Wayland hosts, 
 
 The current milestone includes lossless RGB desktop updates, GPU video decode and presentation, adaptive streaming, and a GNOME desktop that follows the Windows client viewport. It has been tested in Docker, with the Windows executable under Wine, and interactively by the project owner on Windows. It remains an experimental remote desktop, and full production readiness has not been established.
 
-[Windows release (v0.1.0)](https://github.com/z10-arch/RGBDesk/releases/tag/v0.1.0) · [GitHub Project roadmap](https://github.com/users/z10-arch/projects/2) · [Issues](https://github.com/z10-arch/RGBDesk/issues)
+[Latest Windows release](https://github.com/z10-arch/RGBDesk/releases/latest) · [GitHub Project roadmap](https://github.com/users/z10-arch/projects/2) · [Issues](https://github.com/z10-arch/RGBDesk/issues)
 
 ## Quick start
 
@@ -30,7 +30,7 @@ TR_VPN_IP=100.64.0.1 sh launch.sh both
 
 Replace the example address. The launcher creates a random 128-bit access key and writes local client configuration into `dist/`. It creates persistent named desktop home volumes. Existing named containers are started with their saved configuration. To change server address or key, recreate the corresponding container using its volume.
 
-Copy `dist/RGBDesk.exe`, `dist/RGBDesk-GNOME.exe`, `dist/access.key` and `dist/server.txt` to the same private folder on your Windows PC. Alternatively, use the binaries from the repository's release and create the two local configuration files from `dist/`. The binaries and public build artifacts carry no connection credentials.
+Copy `dist/RGBDesk.exe`, `dist/RGBDesk-GNOME.exe`, `dist/access.key` and `dist/server.txt` to the same private folder on your Windows PC. Alternatively, download `RGBDesk-GNOME.exe`, `RGBDesk.exe`, or `RGBDesk-windows-x64.zip` from the [latest GitHub release](https://github.com/z10-arch/RGBDesk/releases/latest). GitHub Actions builds those files on each `v*` tag. Put your own `access.key` and `server.txt` beside the downloaded executable. The binaries and public build artifacts carry no connection credentials.
 
 - **RGBDesk.exe** connects to the adaptive Sway session on TCP 7451.
 - **RGBDesk-GNOME.exe** connects to GNOME on TCP 7452. Its virtual monitor tracks the actual drawable client viewport at login and resizes during a session.
@@ -81,7 +81,7 @@ Caps and rates are targets. Actual frame rates and network throughput depend on 
 | Smooth scroll | Controlled three-detent Firefox test moved about 108 px on Sway and 107 px on GNOME |
 | Profiles | Manual profile negotiation and automatic Efficient → Balanced → Extreme tested |
 | Reconnection | Viewer reconnected after terminating its connection worker under Wine |
-| Audio | 48 kHz stereo PCM, server timestamps and short playout buffer; measured lip sync and sustained audio performance pending |
+| Audio | 48 kHz stereo PCM with a capture queue and a 480 ms client playout buffer; measured lip sync remains pending |
 
 The roadmap, exact limitations, build history and protocol are documented in [ROADMAP.md](ROADMAP.md), [development notes](docs/DEVELOPMENT.md), and [protocol](docs/PROTOCOL.md). The linked GitHub Project tracks prioritized work and verification.
 
