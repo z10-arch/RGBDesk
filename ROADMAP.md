@@ -56,3 +56,7 @@ Completed means code was implemented and the stated controlled tests passed. It 
 ## Acceptance guidelines
 
 Each implementation issue should define its user-visible behavior and a repeatable test. Keep working Sway and GNOME configurations independently testable. Record performance results with the machine, viewport, codec, profile, network conditions, duration and actual observed metrics.
+
+## Experimental Rust viewer
+
+- [ ] Windows Rust viewer: protocol serialization, packet bounds checks, profile mapping, RGB RLE decoding, and key mapping have Linux unit tests in `native-rs/`. This is a protocol library only; networking, the Windows UI, media decoding, rendering, audio, and an executable are not yet implemented. No Windows build or physical hardware verification has been performed.

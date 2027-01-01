@@ -7,3 +7,4 @@ dist/
 *.zip
 *.log
 __pycache__/
+native-rs/target/
