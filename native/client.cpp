@@ -373,7 +373,7 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
    if(viewportAvailable&&width>=800&&width<=MAX_W&&height>=600&&height<=MAX_H&&(width!=W||height!=H))
     emit(14,width,height,"");
   }
-  if(w==5){KillTimer(h,5);sessionBarTimer();}
+  if(w==5){sessionBarTimer();}
   return 0;
  case WM_SYSCOMMAND:
   if(w>=menuProfile&&w<=menuProfile+3){selectProfile(h,int(w-menuProfile));return 0;}
@@ -422,6 +422,13 @@ LRESULT CALLBACK proc(HWND h,UINT m,WPARAM w,LPARAM l){
   }
   return 0;}
  case WM_SYSKEYDOWN:case WM_SYSKEYUP:case WM_KEYDOWN:case WM_KEYUP:
+  if(viewerFull&&(GetKeyState(VK_CONTROL)&0x8000)&&(GetKeyState(VK_MENU)&0x8000)&&(w==VK_HOME||w==VK_CANCEL||w==VK_PAUSE)){
+   if(m==WM_KEYDOWN||m==WM_SYSKEYDOWN){
+    if(w==VK_HOME)revealSessionBar();
+    else setViewerFullscreen(h,!viewerFull);
+   }
+   return 0;
+  }
   if(w==VK_F7||w==VK_F6){
    if(m==WM_KEYDOWN&&!(l&(1<<30))){
     if(w==VK_F7)selectProfile(h,(selectedProfile+1)%4);
